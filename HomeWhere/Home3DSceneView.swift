@@ -53,7 +53,7 @@ struct Home3DSceneView: UIViewRepresentable {
         scnView.backgroundColor = UIColor(hex: 0xEDE7DC)
         scnView.autoenablesDefaultLighting = true
         scnView.allowsCameraControl = true
-        scnView.defaultCameraController.interactionMode = .inspect
+        scnView.defaultCameraController.interactionMode = .orbitTurntable
         scnView.defaultCameraController.inertiaEnabled = true
 
         addSceneBox(to: scene.rootNode, x: 0, y: -0.12, z: 0, sx: 12.6, sy: 0.2, sz: 9.6, color: UIColor(hex: 0xD9CFC0))
