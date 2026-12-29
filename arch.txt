@@ -1,0 +1,1 @@
+Non-fat file: build/DerivedData/Build/Products/Release-iphoneos/HomeWhere.app/HomeWhere is architecture: arm64
