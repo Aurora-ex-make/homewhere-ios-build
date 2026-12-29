@@ -3,12 +3,14 @@ import Foundation
 // MARK: - 原生离线拼音工具（iOS 系统 CoreFoundation 转换，无需第三方库）
 enum PinyinHelper {
     static func syllables(_ text: String, henanAccent: Bool) -> [String] {
-        let latin = text.applyingTransform(.mandarinLatin, reverse: false) ?? text
+        let mutable = NSMutableString(string: text)
+        CFStringTransform(mutable, nil, kCFStringTransformMandarinLatin, false)
+        CFStringTransform(mutable, nil, kCFStringTransformStripDiacritics, false)
+        let latin = mutable as String
         var out: [String] = []
         for part in latin.split(separator: " ") {
-            let folded = String(part).folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX")).lowercased()
             var cleaned = ""
-            for ch in folded where ch.isLetter || ch.isNumber {
+            for ch in String(part).lowercased() where ch.isLetter || ch.isNumber {
                 cleaned.append(ch)
             }
             if !cleaned.isEmpty {
