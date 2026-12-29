@@ -1,0 +1,106 @@
+name: Build unsigned iPhone IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ipa-main
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Decode app icon
+        run: |
+          python3 -c "import base64; open('HomeWhere/Assets.xcassets/AppIcon.appiconset/icon1024.png','wb').write(base64.b64decode(open('scripts/icon.b64').read()))"
+          file HomeWhere/Assets.xcassets/AppIcon.appiconset/icon1024.png
+
+      - name: Select Xcode 16+
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          X16=$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$X16" ]; then sudo xcode-select -s "$X16/Contents/Developer"; fi
+          xcodebuild -version
+
+      - name: Build unsigned device app
+        id: buildapp
+        run: |
+          set +e
+          xcodebuild build \
+            -project HomeWhere.xcodeproj \
+            -scheme HomeWhere \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            -derivedDataPath "$PWD/build/DerivedData" > build.log 2>&1
+          RC=$?
+          echo "XCODEBUILD_EXIT=$RC" >> build.log
+          set -e
+          echo "rc=$RC" >> "$GITHUB_OUTPUT"
+          if [ "$RC" -ne 0 ]; then
+            echo "=== build errors ==="
+            grep -E "error:|warning:" build.log | head -n 80 || true
+            tail -n 80 build.log
+          else
+            tail -n 25 build.log
+          fi
+
+      - name: Package unsigned IPA
+        id: packageipa
+        if: steps.buildapp.outputs.rc == '0'
+        run: |
+          APP="build/DerivedData/Build/Products/Release-iphoneos/HomeWhere.app"
+          test -d "$APP"
+          VER=$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist")
+          BLD=$(plutil -extract CFBundleVersion raw "$APP/Info.plist")
+          echo "Version=$VER ($BLD)"
+          lipo -info "$APP/HomeWhere" | tee arch.txt
+          mkdir -p ipa_root/Payload
+          cp -R "$APP" ipa_root/Payload/
+          (cd ipa_root && zip -qry "../HomeWhere-$VER-unsigned.ipa" Payload)
+          shasum -a 256 "HomeWhere-$VER-unsigned.ipa" > sha256.txt
+          echo "Built HomeWhere-$VER-unsigned.ipa"
+
+      - name: Publish result to result branch
+        run: |
+          mkdir -p /tmp/result_out
+          cp build.log /tmp/result_out/build.log
+          ls -la HomeWhere-*.ipa sha256.txt arch.txt > /tmp/result_out/artifacts.txt 2>/dev/null || true
+          cp HomeWhere-*.ipa /tmp/result_out/ 2>/dev/null || true
+          cp sha256.txt arch.txt /tmp/result_out/ 2>/dev/null || true
+          cd /tmp/result_out
+          git init -q
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -q -b result
+          git add -A
+          git commit -q -m "build result"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" result:result
+
+      - name: Upload build artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: homewhere-build-output
+          path: |
+            build.log
+            HomeWhere-*.ipa
+            sha256.txt
+            arch.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Fail job if build failed
+        if: steps.buildapp.outputs.rc != '0'
+        run: exit 1

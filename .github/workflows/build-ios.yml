@@ -1,0 +1,8 @@
+name: Manual placeholder
+on:
+  workflow_dispatch:
+jobs:
+  noop:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Use build-unsigned-ipa.yml"
